@@ -1,128 +1,160 @@
 # Vehicle Instrument Cluster
 
-Generate a readable instrument-cluster HTML view from synthetic vehicle telemetry.
+[![Tests](https://github.com/Ykpern/vehicle-instrument-cluster/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/vehicle-instrument-cluster/actions/workflows/tests.yml)
 
-## Overview
+An instrument display should show the current state without reacting erratically to measurements near a warning threshold. The project renders basic telemetry and separately models stable warning transitions.
 
-- Speed and RPM readings
-- Coolant status indication
-- Responsive card layout
+## How it works
 
-## Architecture
+The renderer generates a visual instrument representation for speed, RPM and temperature. The workflow summarizes a sequence of frames. The warning model uses a pair of activation and clearance values for RPM and temperature, preserving the state between observations.
 
-A pure renderer transforms validated numeric readings into standalone HTML cards.
+```mermaid
+flowchart TD
+    A["Speed RPM and temperature samples"]
+    B["Render synthetic dashboard frames"]
+    C["Apply warning hysteresis"]
+    D["Instrument and warning report"]
+    A --> B
+    A --> C
+    B --> D
+    C --> D
+    D --> E["CLI or local HTTP response"]
+```
 
-The project is an independent, locally runnable engineering prototype. Its core logic is deliberately separated from the command-line demonstration to make it reusable from other Python code.
+The two branches use the same input. `warning_hysteresis.py` contributes its own findings to the report assembled by `instrument_session.py`, so the results can be inspected side by side.
 
 ## Getting started
 
-Requires Python 3.10+; uses the Python standard library unless otherwise noted. From the repository root:
+**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
 
 ```sh
-python instrument_renderer.py
+git clone https://github.com/Ykpern/vehicle-instrument-cluster.git
+cd vehicle-instrument-cluster
 ```
 
-## Project layout
-
-| File | Responsibility |
-|---|---|
-| `instrument_renderer.py` | Implementation and runnable demonstration |
-| `test_instrument_renderer.py` | Deterministic behavior and edge-case checks |
-| `README.md` | Documentation and usage |
-| `.github/workflows/tests.yml` | Automated validation |
-
-## Tests
-
-```sh
-python test_instrument_renderer.py
-```
-
-The tests check expected behavior against known inputs and do not require access to external services.
-
-## Engineering considerations
-
-Display prototype for synthetic data only. Not intended as a real vehicle instrument cluster.
-
-## Extensions
-
-Potential next steps include larger datasets, stronger validation, observability and integration tests appropriate for a production deployment.
-
-## Advanced workflow
-
-Generate telemetry dashboard frames with history, configurable warning thresholds and an aggregate status report for a simulated trip.
-
-The advanced workflow loads a structured scenario, executes the domain-specific pipeline, and returns a reproducible JSON report. It can be run independently of the original demonstration.
+Run the complete example without starting a server:
 
 ```sh
 python report_cli.py --input examples/scenario.json --output report.json
-python test_instrument_session.py
 ```
 
-### Extended structure
-
-| File | Responsibility |
-|---|---|
-| `instrument_session.py` | Domain-specific workflow and report logic |
-| `report_cli.py` | JSON scenario validation, CLI and atomic report writing |
-| `examples/scenario.json` | Reproducible input fixture |
-| `test_instrument_session.py` | Functional behavior, direct execution, CLI integration and malformed input tests |
-
-The scenario data is illustrative and can be changed locally. The original and extended test suites run independently in continuous integration.
-
-## Interactive development workbench
-
-Launch the local HTTP service to edit the scenario and view live execution results in a web interface.
-
-    python server.py --port 8000
-
-Open http://127.0.0.1:8000. The interface loads the sample scenario, validates JSON and invokes the domain-specific workflow through the local API. Results can be exported as JSON. The service binds to loopback and is intended for local development.
-
-### Local API
-
-| Method | Endpoint | Response |
-|---|---|---|
-| GET | /api/info | Project metadata |
-| GET | /api/scenario | Example input |
-| POST | /api/run | Workflow execution report |
-
-Integration verification: python test_server.py. The test starts an isolated local HTTP server, loads the frontend and scenario, submits a real workflow request, and checks invalid request handling.
-
-## Modular architecture and engineering analysis
-
-**Instrument warning transitions using separate activation and clear thresholds.** The domain-specific `warning_hysteresis.py` module operates on the scenario data independently of the original implementation. Its result is included under `engineering_analysis` in every CLI and HTTP report. The analysis is local and uses the synthetic demonstration inputs in `examples/scenario.json`.
-
-| Module | Responsibility |
-|---|---|
-| `instrument_renderer.py` | Core domain algorithms and models |
-| `instrument_session.py` | Scenario orchestration and combined report |
-| `warning_hysteresis.py` | Instrument warning transitions using separate activation and clear thresholds |
-| `report_cli.py` | Offline command-line execution |
-| `server.py` | Local HTTP API and web workbench |
-| `client.py` | HTTP client with structured errors and report output |
-| `test_instrument_renderer.py`, `test_instrument_session.py` | Core and scenario checks |
-| `test_warning_hysteresis.py` | New analysis, report integration and input immutability |
-| `test_server.py`, `test_client.py` | Real local HTTP integration tests |
-
-Run the complete scenario offline:
+For the interactive workbench, start the local service:
 
 ```sh
-python report_cli.py --input examples/scenario.json
+python server.py --port 8000
 ```
 
-Alternatively, start `python server.py --port 8000` in one terminal and run the client in another:
+Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
+
+## Input and sample results
+
+`samples` contains speed, engine RPM and temperature for the display sequence.
+
+| Field | Shape in the fixture |
+| --- | --- |
+| `samples` | array (2 items; object) |
+
+The shipped input in `examples/scenario.json` is reproduced below.
+
+```json
+{
+  "samples": [
+    {
+      "speed": 20,
+      "rpm": 1500,
+      "temp": 80
+    },
+    {
+      "speed": 80,
+      "rpm": 4200,
+      "temp": 110
+    }
+  ]
+}
+```
+
+### What to look for in the report
+
+The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
+
+| Result field | Meaning | Sample result |
+| --- | --- | --- |
+| `average_speed` | Average sample speed | `50.0` |
+| `engineering_analysis.active_warnings` | Warnings active after the last sample | `["rpm", "temperature"]` |
+| `engineering_analysis.transitions` | State changes in the hysteresis model | `[{"sample": 1, "signal": "temperature", "active": true}, {"sample": 1, "signal": "rpm", "active": true}]` |
+
+The `engineering_analysis` section comes from `warning_hysteresis.py`. It uses the assumptions described in the implementation notes above.
+
+### Experiment
+
+Move a value above its activation threshold and then just below it; inspect whether the state clears only at the designated lower level.
+
+## Repository map
+
+| File or directory | Responsibility |
+| --- | --- |
+| [`instrument_renderer.py`](instrument_renderer.py) | Render synthetic dashboard frames. |
+| [`instrument_session.py`](instrument_session.py) | Parse the current scenario and assemble the primary and independent reports. |
+| [`warning_hysteresis.py`](warning_hysteresis.py) | Apply warning hysteresis. |
+| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
+| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
+| `server.py` | Loopback HTTP API and static workbench assets. |
+| `client.py` | Local HTTP client with JSON responses and structured errors. |
+| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
+| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
+| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
+| `.github/workflows/tests.yml` | CI commands for the repository. |
+
+## Local API and batch execution
+
+The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
 
 ```sh
 python client.py --port 8000 --input examples/scenario.json --output report.json
 ```
 
-Run all tests with `python -m unittest discover` and the individual scripts listed in CI (the original assertion-based checks also run as standalone scripts).
+| Method | Endpoint | Behavior |
+| --- | --- | --- |
+| `GET` | `/api/info` | Project title and request-size metadata. |
+| `GET` | `/api/scenario` | Complete sample scenario. |
+| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
+| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
 
-## Concurrent scenario batches
+Example of an equivalent request in PowerShell (with the server running):
 
-`batch_runner.py` executes a bounded batch of up to 16 scenarios with up to four workers. Results retain input order, each successful scenario has a canonical SHA-256 input fingerprint, and an invalid entry does not abort unrelated entries. Example:
+```powershell
+curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
+```
+
+Run several scenarios locally without HTTP:
 
 ```sh
 python batch_runner.py examples/batch.json --workers 2
 ```
 
-The local HTTP API also accepts `POST /api/batch` with `{"items": [...], "workers": 2}`. Each item has an `id` and a `scenario` object. The client exposes `ScenarioClient.batch(items, workers)`; `test_batch_runner.py` verifies both local execution and live HTTP transport. Inputs and reports are not persisted unless an output is explicitly requested.
+Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
+
+## Tests
+
+The scenario and `warning_hysteresis.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
+
+A regression check from [`test_warning_hysteresis.py`](test_warning_hysteresis.py) pins the following sample expectations (excerpt):
+
+```python
+self.assertEqual(report['active_warnings'], ['rpm', 'temperature'])
+```
+
+Run the same standalone test scripts configured in GitHub Actions:
+
+```sh
+python test_instrument_renderer.py
+python test_instrument_session.py
+python test_server.py
+python test_warning_hysteresis.py
+python test_client.py
+python test_batch_runner.py
+```
+
+## Scope and trade-offs
+
+This is a visual prototype, not an automotive HMI, vehicle safety component or actual alert calibration.
