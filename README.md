@@ -8,20 +8,28 @@ An instrument display should show the current state without reacting erratically
 
 The renderer generates a visual instrument representation for speed, RPM and temperature. The workflow summarizes a sequence of frames. The warning model uses a pair of activation and clearance values for RPM and temperature, preserving the state between observations.
 
+### Instrument warning hysteresis
+
+For each sample, separate temperature and RPM warning guards retain state until their corresponding activation or clearance threshold is crossed.
+
 ```mermaid
 flowchart TD
-    A["Speed RPM and temperature samples"]
-    B["Render synthetic dashboard frames"]
-    C["Apply warning hysteresis"]
-    D["Instrument and warning report"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
+    A["Speed, RPM and temperature sample"] --> B["Render sample instrument frame"]
+    A --> C["Read current RPM and temperature warning states"]
+    C --> D{"Warning already active?"}
+    D -->|Yes| E{"Value at or below clear threshold?"}
+    E -->|Yes| F["Clear warning"]
+    E -->|No| G["Preserve active state"]
+    D -->|No| H{"Value at or above activation threshold?"}
+    H -->|Yes| I["Activate warning"]
+    H -->|No| J["Preserve inactive state"]
+    F --> K["Record warning transition"]
+    I --> K
+    G --> L["Evaluate next signal or sample"]
+    J --> L
+    K --> L
+    L --> M["Final warnings and sample maximum speed"]
 ```
-
-The two branches use the same input. `warning_hysteresis.py` contributes its own findings to the report assembled by `instrument_session.py`, so the results can be inspected side by side.
 
 ## Getting started
 
